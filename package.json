@@ -1,0 +1,29 @@
+{
+  "name": "ghost-vault",
+  "version": "1.0.0",
+  "description": "Encrypted, account-free vault built with Lenso UI",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build && node scripts/patch-workers.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@lenso/glass": "^0.3.1",
+    "@lenso/tokens": "^0.12.1",
+    "@lenso/ui": "^0.12.1",
+    "@stylexjs/stylex": "^0.19.1",
+    "react": "19.2",
+    "react-dom": "19.2"
+  },
+  "devDependencies": {
+    "@stylexjs/unplugin": "^0.19.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "private": true,
+  "type": "module"
+}
