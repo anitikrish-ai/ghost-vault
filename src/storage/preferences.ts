@@ -1,0 +1,48 @@
+import { PREFS_KEY } from "./vault-store";
+import type { SortMode } from "../domain/notes";
+
+export type ThemeChoice = "system" | "light" | "dark";
+/** Milliseconds. 0 means never. */
+export type AutoLockMs = 0 | 60_000 | 300_000 | 900_000;
+
+export interface Preferences {
+  theme: ThemeChoice;
+  autoLock: AutoLockMs;
+  lockOnHide: boolean;
+  sort: SortMode;
+}
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  theme: "system",
+  autoLock: 300_000,
+  lockOnHide: false,
+  sort: "new",
+};
+
+const AUTO_LOCK_VALUES: readonly number[] = [0, 60_000, 300_000, 900_000];
+
+export function loadPreferences(): Preferences {
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_PREFERENCES;
+    const p = JSON.parse(raw) as Partial<Preferences>;
+    return {
+      theme: p.theme === "light" || p.theme === "dark" ? p.theme : "system",
+      autoLock: AUTO_LOCK_VALUES.includes(p.autoLock as number)
+        ? (p.autoLock as AutoLockMs)
+        : DEFAULT_PREFERENCES.autoLock,
+      lockOnHide: p.lockOnHide === true,
+      sort: p.sort === "old" || p.sort === "az" ? p.sort : "new",
+    };
+  } catch {
+    return DEFAULT_PREFERENCES;
+  }
+}
+
+export function savePreferences(prefs: Preferences): void {
+  try {
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* Preferences are optional. A failure must never block the vault. */
+  }
+}
