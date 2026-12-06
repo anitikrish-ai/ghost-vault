@@ -26,9 +26,12 @@ interface Props {
   onEraseVault: () => Promise<void>;
   onEraseAll: () => Promise<void>;
   persistent: boolean;
+  onChangePassphrase: () => void;
+  onExportMarkdown: () => void;
+  sizeLabel: string;
 }
 
-export function SettingsModal({ open, onOpenChange, prefs, onPrefs, onExport, onImport, onEraseVault, onEraseAll, persistent }: Props) {
+export function SettingsModal({ open, onOpenChange, prefs, onPrefs, onExport, onImport, onEraseVault, onEraseAll, persistent, onChangePassphrase, onExportMarkdown, sizeLabel }: Props) {
   const [erase, setErase] = useState<null | "vault" | "all">(null);
   const [typed, setTyped] = useState("");
   const close = () => {
@@ -57,6 +60,15 @@ export function SettingsModal({ open, onOpenChange, prefs, onPrefs, onExport, on
                     { value: "system", label: "System" },
                     { value: "light", label: "Light" },
                     { value: "dark", label: "Dark" },
+                  ]}
+                />
+                <SegmentedControl
+                  aria-label="Note layout"
+                  value={prefs.view}
+                  onValueChange={(v) => v && onPrefs({ view: v as Preferences["view"] })}
+                  items={[
+                    { value: "grid", label: "Grid" },
+                    { value: "list", label: "List" },
                   ]}
                 />
               </section>
@@ -97,6 +109,16 @@ export function SettingsModal({ open, onOpenChange, prefs, onPrefs, onExport, on
                 <div {...stylex.props(styles.row)}>
                   <Button variant="bordered" icon={<DownloadIcon />} onClick={onExport}>Export backup</Button>
                   <Button variant="bordered" icon={<UploadIcon />} onClick={onImport}>Import backup</Button>
+                  <Button variant="bordered" icon={<DownloadIcon />} onClick={onExportMarkdown}>Export as Markdown</Button>
+                </div>
+                <p {...stylex.props(styles.p)}>Markdown export is readable text and is not encrypted. {sizeLabel}</p>
+              </section>
+              <Separator />
+              <section {...stylex.props(styles.section)} aria-labelledby="set-pass">
+                <h3 id="set-pass" {...stylex.props(styles.h)}>Passphrase</h3>
+                <p {...stylex.props(styles.p)}>Re-encrypt this vault with a new passphrase. You will stay unlocked.</p>
+                <div {...stylex.props(styles.row)}>
+                  <Button variant="bordered" onClick={onChangePassphrase}>Change passphrase</Button>
                 </div>
               </section>
               <Separator />

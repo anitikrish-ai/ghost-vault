@@ -78,7 +78,7 @@ const styles = stylex.create({
     fontSize: 13,
     color: tokens.labelSecondary,
   },
-  footerLinks: { display: "flex", gap: 16 },
+  footerLinks: { display: "flex", gap: 16, flexWrap: "wrap" },
 });
 
 interface ShellProps {
@@ -107,6 +107,8 @@ export function Shell({ children, actions, onNavigate }: ShellProps) {
       <footer {...stylex.props(styles.footer)}>
         <span>Your notes never leave this browser.</span>
         <nav aria-label="Legal" {...stylex.props(styles.footerLinks)}>
+          <Link href="#security">Security</Link>
+          <Link href="#help">Help</Link>
           <Link href="#privacy">Privacy</Link>
           <Link href="#terms">Terms</Link>
         </nav>

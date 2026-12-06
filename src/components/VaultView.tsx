@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { tokens } from "@lenso/tokens/tokens.stylex.const";
 import { Alert, SearchField, SegmentedControl } from "@lenso/ui";
@@ -13,6 +13,8 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { NoteCard } from "./NoteCard";
 import { NoteEditor } from "./NoteEditor";
 import { SettingsModal } from "./SettingsModal";
+import { ChangePassphraseDialog } from "./ChangePassphraseDialog";
+import { canUseShortcut } from "../lib/shortcuts";
 import { PlusIcon } from "./icons";
 
 const styles = stylex.create({
@@ -24,6 +26,7 @@ const styles = stylex.create({
   tools: { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" },
   search: { flex: "1 1 260px", minWidth: 0 },
   tags: { display: "flex", gap: 6, flexWrap: "wrap" },
+  list: { gridTemplateColumns: "1fr" },
   grid: { display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))" },
   empty: {
     display: "flex",
@@ -74,6 +77,36 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
   const [deleting, setDeleting] = useState<Note | null>(null);
   const [pending, setPending] = useState<{ incoming: Note[]; added: number; skipped: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [mdConfirm, setMdConfirm] = useState(false);
+  const [passDialog, setPassDialog] = useState(false);
+  const [sizeLabel, setSizeLabel] = useState("");
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    void session.exportBackup().then((t) => {
+      const kb = new Blob([t]).size / 1024;
+      setSizeLabel(`Encrypted size: ${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB.`);
+    });
+  }, [settingsOpen, session, notes]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!canUseShortcut(e)) return;
+      if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        setEditing(null);
+        setEditorOpen(true);
+      } else if (e.key === "/") {
+        const input = document.querySelector<HTMLInputElement>('input[aria-label="Search notes"]');
+        if (input) {
+          e.preventDefault();
+          input.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const tags = useMemo(() => collectTags(notes), [notes]);
   const visible = useMemo(() => filterAndSort(notes, { query, tag, sort: prefs.sort }), [notes, query, tag, prefs.sort]);
@@ -214,7 +247,7 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
           )}
         </div>
       ) : (
-        <div {...stylex.props(styles.grid)}>
+        <div {...stylex.props(styles.grid, prefs.view === "list" && styles.list)}>
           {visible.map((note) => (
             <NoteCard
               key={note.id}
@@ -290,6 +323,31 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
         onImport={() => { setSettingsOpen(false); window.setTimeout(() => fileRef.current?.click(), 50); }}
         onEraseVault={onEraseVault}
         onEraseAll={onEraseAll}
+        sizeLabel={sizeLabel}
+        onExportMarkdown={() => setMdConfirm(true)}
+        onChangePassphrase={() => setPassDialog(true)}
+      />
+
+      <ConfirmDialog
+        open={mdConfirm}
+        onOpenChange={setMdConfirm}
+        title="Export notes as readable text?"
+        description="The Markdown file is not encrypted. Anyone who gets the file can read every note. Store it somewhere safe and delete it when you are done."
+        confirmLabel="Export Markdown"
+        onConfirm={() => {
+          downloadTextFile(backupFilename().replace("backup", "notes").replace(".json", ".md"), session.exportMarkdown(), "text/markdown");
+          notify("Markdown exported", "success");
+        }}
+      />
+
+      <ChangePassphraseDialog
+        open={passDialog}
+        onOpenChange={setPassDialog}
+        onChange={session.changePassphrase}
+        onDone={() => {
+          setPassDialog(false);
+          notify("Passphrase changed", "success", "Use the new passphrase next time you unlock.");
+        }}
       />
     </div>
   );

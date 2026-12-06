@@ -15,16 +15,19 @@ const results = [];
 const issues = [];
 const requests = [];
 
+let p;
 async function step(name, fn) {
   try { await fn(); results.push([name, true]); console.log("PASS", name); }
-  catch (e) { const line = (e.stack.match(/run\.mjs:(\d+)/) || [])[1]; results.push([name, false, e.message.split("\n")[0]]); console.log("FAIL", name, "-> line", line, e.message.split("\n")[0].slice(0,160)); }
+  catch (e) { await p?.screenshot({ path: `${OUT}/fail-${results.length}.png` }).catch(() => {}); const line = (e.stack.match(/run\.mjs:(\d+)/) || [])[1]; results.push([name, false, e.message.split("\n")[0]]); console.log("FAIL", name, "-> line", line, e.message.split("\n")[0].slice(0,160)); }
 }
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
 const browser = await chromium.launch();
+const TIMEOUT = 15000;
 async function newPage(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, ...opts });
   const page = await ctx.newPage();
+  page.setDefaultTimeout(TIMEOUT);
   page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !m.text().includes("GL Driver Message")) issues.push(`${m.type()}: ${m.text()}`); });
   page.on("pageerror", (e) => issues.push("pageerror: " + e.message));
   page.on("request", (r) => requests.push({ method: r.method(), url: r.url() }));
@@ -54,7 +57,7 @@ const storage = (page) => page.evaluate(() => Object.fromEntries(Object.entries(
 
 // ---------------------------------------------------------------- main flow
 const main = await newPage();
-const p = main.page;
+p = main.page;
 
 await step("first visit starts on Create vault and rejects short / mismatched passphrases", async () => {
   await p.goto(BASE);
@@ -197,7 +200,7 @@ await step("import restores data into a fresh browser profile; bad files are rej
   // importing again adds nothing (merge by id)
   await q.getByTestId("import-input").setInputFiles(`${OUT}/backup.json`);
   await q.getByText("Import this backup?").waitFor();
-  assert(await q.getByText("0 new notes will be added.").isVisible(), "re-import should add nothing");
+  await q.getByText("0 new notes will be added.").waitFor({ timeout: 8000 });
   await q.getByRole("button", { name: "Close" }).last().click();
   assert((await q.getByRole("article").count()) === 3, "re-import duplicated");
   // wrong-passphrase backup
@@ -241,6 +244,7 @@ await step("auto-lock after inactivity and when the tab is hidden", async () => 
   await field(p, "Passphrase").fill(PHRASE);
   await p.getByRole("button", { name: "Unlock" }).last().click();
   await p.getByRole("heading", { name: "Notes", exact: true }).waitFor();
+  await p.clock.resume(); // the fake clock would otherwise freeze animations in later steps
 });
 
 // ---------------------------------------------------------------- theme, legal, erase
@@ -266,6 +270,83 @@ await step("Privacy and Terms pages open and go back", async () => {
   assert(!/[\u2013\u2014]/.test(text), "dash found in copy");
   await p.getByRole("button", { name: "Back" }).click();
   await p.getByRole("heading", { name: "Notes", exact: true }).waitFor();
+});
+
+const NEW_PHRASE = "harbor-lantern-9Zq!-new-phrase";
+const openSettings = async () => { await p.getByRole("button", { name: "More actions" }).click(); await p.getByRole("menuitem", { name: "Settings" }).click(); await p.getByRole("dialog").waitFor(); };
+
+await step("keyboard shortcuts: N, slash, question mark", async () => {
+  await p.getByRole("heading", { name: "Notes", exact: true }).click();
+  await p.keyboard.press("n");
+  await p.getByRole("dialog").waitFor();
+  await p.keyboard.press("Escape");
+  await p.getByRole("dialog").waitFor({ state: "hidden" });
+  await p.keyboard.press("/");
+  assert(await p.getByLabel("Search notes").evaluate((e) => e === document.activeElement), "slash should focus search");
+  await p.getByRole("heading", { name: "Notes", exact: true }).click();
+  await p.keyboard.press("?");
+  await p.getByRole("heading", { name: "Help", exact: true }).waitFor();
+  await p.getByRole("button", { name: "Back" }).click();
+  await p.getByRole("heading", { name: "Notes", exact: true }).waitFor();
+});
+
+await step("Security page explains the crypto without dashes in copy", async () => {
+  await p.getByRole("link", { name: "Security" }).click();
+  await p.getByRole("heading", { name: "How Ghost Vault protects your notes" }).waitFor();
+  const text = await p.locator("main").innerText();
+  assert(text.includes("250,000") && !/[\u2013\u2014]/.test(text), "security page content");
+  await p.getByRole("button", { name: "Back" }).click();
+});
+
+await step("list layout preference persists", async () => {
+  await openSettings();
+  await p.getByRole("radio", { name: "List" }).or(p.getByText("List", { exact: true })).first().click();
+  await p.getByRole("button", { name: "Close settings" }).click();
+  const prefs = JSON.parse(await p.evaluate(() => localStorage.getItem("ghostvault:v1:prefs")));
+  assert(prefs.view === "list", "view pref not saved");
+  const cols = await p.locator("article").first().evaluate((e) => getComputedStyle(e.parentElement).gridTemplateColumns.split(" ").length);
+  assert(cols === 1, "list view should be a single column");
+});
+
+await step("Markdown export warns, then downloads readable notes", async () => {
+  await openSettings();
+  await p.getByRole("button", { name: "Export as Markdown" }).click();
+  await p.getByText("The Markdown file is not encrypted").waitFor();
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Export Markdown" }).click()]);
+  assert(dl.suggestedFilename().endsWith(".md"), "filename " + dl.suggestedFilename());
+  await dl.saveAs(`${OUT}/notes.md`);
+  const md = readFileSync(`${OUT}/notes.md`, "utf8");
+  assert(md.includes("# Ghost Vault export") && md.includes("SECRET-PIN-4821"), "markdown content");
+  await p.keyboard.press("Escape");
+});
+
+await step("change passphrase re-encrypts, removes the old record, keeps notes", async () => {
+  await openSettings();
+  await p.getByRole("button", { name: "Change passphrase" }).click();
+  const d = p.getByRole("dialog").last();
+  await d.getByLabel("Current passphrase").fill("not the right one");
+  await d.getByLabel("New passphrase", { exact: true }).fill(NEW_PHRASE);
+  await d.getByLabel("Confirm new passphrase").fill(NEW_PHRASE);
+  await d.getByRole("button", { name: "Change passphrase" }).click();
+  await d.getByText("current passphrase is not correct").waitFor();
+  await d.getByLabel("Current passphrase").fill(PHRASE);
+  await d.getByRole("button", { name: "Change passphrase" }).click();
+  await p.getByText("Passphrase changed").first().waitFor();
+  const s = await storage(p);
+  assert(Object.keys(s).filter((k) => k.includes(":vault:")).length === 1, "expected exactly one vault record");
+  assert(!JSON.stringify(s).includes(NEW_PHRASE), "passphrase leaked into storage");
+  await p.getByRole("button", { name: "Close settings" }).click();
+  await p.getByRole("dialog").waitFor({ state: "hidden" });
+  await p.getByRole("heading", { name: "Notes", exact: true }).click();
+  await p.keyboard.press("l");
+  await p.getByRole("button", { name: "Unlock" }).last().waitFor();
+  await field(p, "Passphrase").fill(PHRASE);
+  await p.getByRole("button", { name: "Unlock" }).last().click();
+  await p.getByText("No matching vault").waitFor();
+  await field(p, "Passphrase").fill(NEW_PHRASE);
+  await p.getByRole("button", { name: "Unlock" }).last().click();
+  await p.getByRole("heading", { name: "Notes", exact: true }).waitFor();
+  assert((await p.getByRole("article").count()) === 3, "notes lost after passphrase change");
 });
 
 await step("erasing the vault needs typed confirmation and removes the record", async () => {
@@ -306,8 +387,13 @@ await step("no horizontal overflow and usable layout at 320, 375, 430, 768, 1024
     await page.screenshot({ path: `${OUT}/w${w}-editor.png` });
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Settings" }).click();
+    for (let attempt = 0; attempt < 3 && !(await page.getByRole("dialog").isVisible()); attempt++) {
+      await page.getByRole("button", { name: "More actions" }).click().catch(() => {});
+      await page.getByRole("menuitem", { name: "Settings" }).waitFor({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(250);
+      await page.getByRole("menuitem", { name: "Settings" }).click({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(300);
+    }
     await page.getByRole("dialog").waitFor();
     await over("settings");
     await page.screenshot({ path: `${OUT}/w${w}-settings.png` });

@@ -122,3 +122,18 @@ export function filterAndSort(
     return b.ts - a.ts;
   });
 }
+
+/** Readable, UNENCRYPTED Markdown export. Callers must warn the person first. */
+export function notesToMarkdown(notes: readonly Note[]): string {
+  const sorted = [...notes].sort((a, b) => Number(b.pin) - Number(a.pin) || b.ts - a.ts);
+  const body = sorted
+    .map((n) => {
+      const head = `## ${n.title || "Untitled note"}${n.pin ? " (pinned)" : ""}`;
+      const meta = [new Date(n.ts).toISOString(), n.tags.length ? n.tags.map((t) => `#${t}`).join(" ") : ""]
+        .filter(Boolean)
+        .join("  |  ");
+      return `${head}\n\n${meta}\n\n${n.body}`;
+    })
+    .join("\n\n---\n\n");
+  return `# Ghost Vault export\n\n${notes.length} ${notes.length === 1 ? "note" : "notes"}. This file is not encrypted.\n\n${body}\n`;
+}

@@ -10,6 +10,7 @@ export interface Preferences {
   autoLock: AutoLockMs;
   lockOnHide: boolean;
   sort: SortMode;
+  view: "grid" | "list";
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -17,6 +18,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   autoLock: 300_000,
   lockOnHide: false,
   sort: "new",
+  view: "grid",
 };
 
 const AUTO_LOCK_VALUES: readonly number[] = [0, 60_000, 300_000, 900_000];
@@ -33,6 +35,7 @@ export function loadPreferences(): Preferences {
         : DEFAULT_PREFERENCES.autoLock,
       lockOnHide: p.lockOnHide === true,
       sort: p.sort === "old" || p.sort === "az" ? p.sort : "new",
+      view: p.view === "list" ? "list" : "grid",
     };
   } catch {
     return DEFAULT_PREFERENCES;

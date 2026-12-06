@@ -10,6 +10,7 @@ import {
 } from "../crypto/vault-crypto";
 import {
   mergeNotes,
+  notesToMarkdown,
   NoteValidationError,
   validateNotes,
   type Note,
@@ -211,6 +212,36 @@ export function useVaultSession(store: VaultStore) {
     [commit],
   );
 
+  const changePassphrase = useCallback(
+    async (current: string, next: string): Promise<"ok" | "wrong-current" | "too-short" | "exists" | "storage"> => {
+      const old = keysRef.current;
+      if (!old) return "storage";
+      if (next.length < MIN_PASSPHRASE_LENGTH) return "too-short";
+      try {
+        if ((await deriveVault(current)).id !== old.id) return "wrong-current";
+        const fresh = await deriveVault(next);
+        if (fresh.id === old.id) return "exists";
+        await queueRef.current;
+        if (await store.read(fresh.id)) return "exists";
+        const payload = await encryptJson(fresh.key, notesRef.current);
+        const t = Date.now();
+        await store.write(fresh.id, { ...payload, t });
+        // Switch only after the new record is safely written, then remove the old one.
+        keysRef.current = fresh;
+        lastWriteRef.current = t;
+        await store.remove(old.id);
+        setSaveState("saved");
+        setSaveError(null);
+        return "ok";
+      } catch {
+        return "storage";
+      }
+    },
+    [store],
+  );
+
+  const exportMarkdown = useCallback(() => notesToMarkdown(notesRef.current), []);
+
   const eraseVault = useCallback(async () => {
     const keys = keysRef.current;
     if (!keys) return;
@@ -263,6 +294,8 @@ export function useVaultSession(store: VaultStore) {
     exportBackup,
     previewImport,
     applyImport,
+    changePassphrase,
+    exportMarkdown,
     eraseVault,
     eraseEverything,
   };

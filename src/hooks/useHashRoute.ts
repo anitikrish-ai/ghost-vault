@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 
-export type Route = "home" | "privacy" | "terms";
+export type Route = "home" | "privacy" | "terms" | "security" | "help";
+const PAGES: readonly string[] = ["privacy", "terms", "security", "help"];
 
 function read(): Route {
   const hash = window.location.hash.replace(/^#/, "");
-  return hash === "privacy" || hash === "terms" ? hash : "home";
+  return PAGES.includes(hash) ? (hash as Route) : "home";
 }
 
 export function useHashRoute(): [Route, (route: Route) => void] {

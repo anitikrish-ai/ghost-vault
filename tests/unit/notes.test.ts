@@ -53,3 +53,16 @@ describe("filterAndSort", () => {
     expect(filterAndSort(notes, { query: "cafe", tag: "", sort: "new" }).map((n) => n.id)).toEqual(["3"]);
   });
 });
+
+import { notesToMarkdown } from "../../src/domain/notes";
+describe("notesToMarkdown", () => {
+  it("lists notes, pinned first, and states it is unencrypted", () => {
+    const md = notesToMarkdown([
+      { id: "1", title: "B", body: "second", tags: ["x"], ts: 1, pin: false },
+      { id: "2", title: "", body: "first", tags: [], ts: 0, pin: true },
+    ]);
+    expect(md.indexOf("first")).toBeLessThan(md.indexOf("second"));
+    expect(md).toContain("not encrypted");
+    expect(md).toContain("#x");
+  });
+});

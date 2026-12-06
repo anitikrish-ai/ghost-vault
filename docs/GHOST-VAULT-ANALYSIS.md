@@ -49,3 +49,7 @@ Note model: `{ id: 12 hex chars, title, body, tags: string[], ts: epoch ms, pin:
 - Distinguish "create" from "unlock" on this device: an unknown phrase asks for confirmation before creating a new vault, which prevents typo-created empty vaults.
 - Validate backups (shape, base64, IV length, authentication, note schema) before merging; never overwrite existing notes silently.
 - Safe handling when storage is unavailable or full; real confirmation dialogs; sturdier auto-lock; accessible labels; responsive layout; rewritten English copy; Privacy and Terms pages.
+
+## Additions in this version
+
+Security and Help pages, change passphrase (re-encrypts under the new vault id, old record removed only after the new one is written), unencrypted Markdown export behind a warning, keyboard shortcuts (N, /, L, ?), grid or list layout, and an encrypted size readout in Settings. None of these change the backup or crypto format.
