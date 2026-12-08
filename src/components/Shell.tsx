@@ -1,40 +1,43 @@
 import type { ReactNode } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { tokens } from "@lenso/tokens/tokens.stylex.const";
-import { Link } from "@lenso/ui";
+import { Glass, Link } from "@lenso/ui";
 import { BrandMark } from "./BrandMark";
 import { copy } from "../copy";
 import type { Route } from "../hooks/useHashRoute";
 
 const styles = stylex.create({
   page: {
+    position: "relative",
     minHeight: "100dvh",
     display: "flex",
     flexDirection: "column",
-    backgroundColor: tokens.backgroundGroupedPrimary,
     color: tokens.labelPrimary,
   },
-  header: {
+  content: { position: "relative", zIndex: 1, flex: 1, display: "flex", flexDirection: "column", minHeight: "100dvh" },
+  headerWrap: {
     position: "sticky",
     top: 0,
     zIndex: 10,
-    backgroundColor: tokens.backgroundGroupedPrimary,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.separator,
-    paddingTop: "env(safe-area-inset-top, 0px)",
-  },
-  headerInner: {
     boxSizing: "border-box",
     width: "100%",
     maxWidth: 1080,
     marginInline: "auto",
+    paddingTop: "calc(10px + env(safe-area-inset-top, 0px))",
+    paddingInline: { default: 24, "@media (max-width: 640px)": 12 },
+    pointerEvents: "none",
+  },
+  header: {
+    pointerEvents: "auto",
+    boxSizing: "border-box",
     minHeight: 56,
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
-    paddingInline: { default: 24, "@media (max-width: 640px)": 16 },
+    borderRadius: 28,
+    paddingInline: { default: 20, "@media (max-width: 640px)": 14 },
+    paddingBlock: 6,
   },
   brand: {
     display: "inline-flex",
@@ -90,8 +93,10 @@ interface ShellProps {
 export function Shell({ children, actions, onNavigate }: ShellProps) {
   return (
     <div {...stylex.props(styles.page)}>
-      <header {...stylex.props(styles.header)}>
-        <div {...stylex.props(styles.headerInner)}>
+      <div className="gv-ambient" data-lenso-backdrop="" aria-hidden="true" />
+      <div {...stylex.props(styles.content)}>
+      <div {...stylex.props(styles.headerWrap)}>
+        <Glass render={<header />} xstyle={styles.header}>
           <button type="button" {...stylex.props(styles.brand)} onClick={() => onNavigate("home")}>
             <span {...stylex.props(styles.brandMark)}>
               <BrandMark />
@@ -99,8 +104,8 @@ export function Shell({ children, actions, onNavigate }: ShellProps) {
             {copy.appName}
           </button>
           <div {...stylex.props(styles.actions)}>{actions}</div>
-        </div>
-      </header>
+        </Glass>
+      </div>
       <main id="main" {...stylex.props(styles.main)}>
         {children}
       </main>
@@ -113,6 +118,7 @@ export function Shell({ children, actions, onNavigate }: ShellProps) {
           <Link href="#terms">Terms</Link>
         </nav>
       </footer>
+      </div>
     </div>
   );
 }

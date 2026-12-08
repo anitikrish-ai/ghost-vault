@@ -3,7 +3,10 @@ import { tokens } from "@lenso/tokens/tokens.stylex.const";
 import { Tooltip } from "@lenso/ui";
 import { Button } from "./ui";
 import type { Note } from "../domain/notes";
-import { CopyIcon, EditIcon, PinIcon, TrashIcon } from "./icons";
+import { CopyIcon, EditIcon, PinIcon, RestoreIcon, TrashIcon } from "./icons";
+import { stripMarkdown, taskProgress } from "../lib/markdown";
+import { withClass } from "../lib/cx";
+import { daysLeftInTrash, noteStats } from "../domain/notes";
 
 const styles = stylex.create({
   card: {
@@ -11,10 +14,8 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: 10,
     minWidth: 0,
-    padding: 16,
-    borderRadius: 8,
-    backgroundColor: tokens.backgroundGroupedSecondary,
-    boxShadow: tokens.surfaceShadow,
+    padding: 18,
+    borderRadius: 22,
     color: tokens.labelPrimary,
   },
   head: { display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 },
@@ -44,6 +45,10 @@ const styles = stylex.create({
   tags: { display: "flex", flexWrap: "wrap", gap: 4 },
   foot: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" },
   date: { fontSize: 12, color: tokens.labelSecondary },
+  progress: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: tokens.labelSecondary },
+  bar: { flex: 1, height: 6, borderRadius: 3, backgroundColor: tokens.fillTertiary, overflow: "hidden" },
+  barFill: { display: "block", height: "100%", borderRadius: 3, backgroundColor: tokens.tint },
+  trashNote: { fontSize: 12, color: tokens.labelSecondary },
   tools: { display: "flex", gap: 2, marginInlineStart: -8 },
 });
 
@@ -62,16 +67,23 @@ function Tool({ label, onClick, children }: { label: string; onClick: () => void
 
 interface Props {
   note: Note;
+  trashed?: boolean;
   onEdit: () => void;
   onPin: () => void;
   onCopy: () => void;
   onDelete: () => void;
+  onRestore?: () => void;
   onTag: (tag: string) => void;
 }
 
-export function NoteCard({ note, onEdit, onPin, onCopy, onDelete, onTag }: Props) {
+export function NoteCard({ note, trashed, onEdit, onPin, onCopy, onDelete, onRestore, onTag }: Props) {
+  const tasks = taskProgress(note.body);
+  const stats = noteStats(note.body);
   return (
-    <article {...stylex.props(styles.card)} aria-label={note.title || "Untitled note"}>
+    <article
+      {...withClass(stylex.props(styles.card), "gv-glass", "gv-glass-lift", "gv-shield-target", note.pin && "gv-glass-pinned")}
+      aria-label={note.title || "Untitled note"}
+    >
       <div {...stylex.props(styles.head)}>
         <h3 {...stylex.props(styles.title, !note.title && styles.untitled)}>{note.title || "Untitled note"}</h3>
         {note.pin ? (
@@ -80,7 +92,15 @@ export function NoteCard({ note, onEdit, onPin, onCopy, onDelete, onTag }: Props
           </span>
         ) : null}
       </div>
-      <p {...stylex.props(styles.preview)}>{note.body}</p>
+      <p {...stylex.props(styles.preview)}>{stripMarkdown(note.body)}</p>
+      {tasks.total > 0 ? (
+        <div {...stylex.props(styles.progress)} aria-label={`${tasks.done} of ${tasks.total} tasks done`}>
+          <span {...stylex.props(styles.bar)} aria-hidden="true">
+            <span {...stylex.props(styles.barFill)} style={{ width: `${Math.round((tasks.done / tasks.total) * 100)}%` }} />
+          </span>
+          {tasks.done}/{tasks.total}
+        </div>
+      ) : null}
       {note.tags.length ? (
         <div {...stylex.props(styles.tags)}>
           {note.tags.map((tag) => (
@@ -91,20 +111,37 @@ export function NoteCard({ note, onEdit, onPin, onCopy, onDelete, onTag }: Props
         </div>
       ) : null}
       <div {...stylex.props(styles.foot)}>
-        <span {...stylex.props(styles.date)}>{dateFormat.format(note.ts)}</span>
+        <span {...stylex.props(trashed ? styles.trashNote : styles.date)}>
+          {trashed
+            ? `Deletes in ${daysLeftInTrash(note)} ${daysLeftInTrash(note) === 1 ? "day" : "days"}`
+            : `${dateFormat.format(note.ts)}${stats.words > 40 ? ` · ${stats.minutes} min read` : ""}`}
+        </span>
         <div {...stylex.props(styles.tools)}>
-          <Tool label={note.pin ? "Unpin note" : "Pin note"} onClick={onPin}>
-            <PinIcon filled={note.pin} />
-          </Tool>
-          <Tool label="Copy note text" onClick={onCopy}>
-            <CopyIcon />
-          </Tool>
-          <Tool label="Edit note" onClick={onEdit}>
-            <EditIcon />
-          </Tool>
-          <Tool label="Delete note" onClick={onDelete}>
-            <TrashIcon />
-          </Tool>
+          {trashed ? (
+            <>
+              <Tool label="Restore note" onClick={() => onRestore?.()}>
+                <RestoreIcon />
+              </Tool>
+              <Tool label="Delete forever" onClick={onDelete}>
+                <TrashIcon />
+              </Tool>
+            </>
+          ) : (
+            <>
+              <Tool label={note.pin ? "Unpin note" : "Pin note"} onClick={onPin}>
+                <PinIcon filled={note.pin} />
+              </Tool>
+              <Tool label="Copy note text" onClick={onCopy}>
+                <CopyIcon />
+              </Tool>
+              <Tool label="Edit note" onClick={onEdit}>
+                <EditIcon />
+              </Tool>
+              <Tool label="Move to Trash" onClick={onDelete}>
+                <TrashIcon />
+              </Tool>
+            </>
+          )}
         </div>
       </div>
     </article>

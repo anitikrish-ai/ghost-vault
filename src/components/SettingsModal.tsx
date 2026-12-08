@@ -101,6 +101,26 @@ export function SettingsModal({ open, onOpenChange, prefs, onPrefs, onExport, on
                 </Switch>
               </section>
               <Separator />
+              <section {...stylex.props(styles.section)} aria-labelledby="set-privacy">
+                <h3 id="set-privacy" {...stylex.props(styles.h)}>Privacy</h3>
+                <Switch checked={prefs.privacyShield} onCheckedChange={(v) => onPrefs({ privacyShield: v })}>
+                  <Switch.Content xstyle={styles.sw}>
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                    Blur notes when this window loses focus
+                  </Switch.Content>
+                </Switch>
+                <Switch checked={prefs.clearClipboard} onCheckedChange={(v) => onPrefs({ clearClipboard: v })}>
+                  <Switch.Content xstyle={styles.sw}>
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                    Clear the clipboard 30 seconds after copying a note
+                  </Switch.Content>
+                </Switch>
+              </section>
+              <Separator />
               <section {...stylex.props(styles.section)} aria-labelledby="set-backup">
                 <h3 id="set-backup" {...stylex.props(styles.h)}>Backup</h3>
                 <p {...stylex.props(styles.p)}>

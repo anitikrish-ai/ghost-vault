@@ -1,9 +1,14 @@
 import * as stylex from "@stylexjs/stylex";
-import { Button as LensoButton, type ButtonRootProps } from "@lenso/ui";
+import { Button as LensoButton, GlassButton as LensoGlassButton, type ButtonRootProps, type GlassButtonRootProps } from "@lenso/ui";
 
-/** Ghost Vault uses 8px control corners everywhere, so Button is wrapped once here. */
-const s = stylex.create({ r: { borderRadius: 8 } });
+/** Apple-style capsule controls: fully rounded, concentric with the 20px card corners. */
+const s = stylex.create({ r: { borderRadius: 999 } });
 
 export function Button({ xstyle, ...props }: ButtonRootProps) {
   return <LensoButton {...props} xstyle={[s.r, xstyle] as never} />;
+}
+
+/** Liquid-glass capsule button (real refraction in Chromium, frosted fallback elsewhere). */
+export function GlassButton(props: GlassButtonRootProps) {
+  return <LensoGlassButton {...props} />;
 }

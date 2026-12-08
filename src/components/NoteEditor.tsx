@@ -1,13 +1,29 @@
 import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Modal, TextArea, TextField } from "@lenso/ui";
+import { Modal, SegmentedControl, TextArea, TextField } from "@lenso/ui";
+import { tokens } from "@lenso/tokens/tokens.stylex.const";
 import { Button } from "./ui";
-import { formatTags, parseTags, type Note } from "../domain/notes";
+import { formatTags, noteStats, parseTags, type Note } from "../domain/notes";
+import { toggleTask } from "../lib/markdown";
+import { MarkdownView } from "./MarkdownView";
+import { PasswordGenerator } from "./PasswordGenerator";
+import { ChecklistIcon } from "./icons";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", gap: 16 },
   body: { minHeight: 200 },
+  bar: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "space-between", marginBottom: 8 },
+  barTools: { display: "flex", gap: 8, flexWrap: "wrap" },
+  stats: { margin: "6px 0 0", fontSize: 12, color: tokens.labelSecondary },
+  preview: {
+    minHeight: 200,
+    boxSizing: "border-box",
+    padding: "12px 14px",
+    borderRadius: 14,
+    backgroundColor: tokens.fillTertiary,
+  },
+  previewEmpty: { color: tokens.labelSecondary, fontSize: 14, margin: 0 },
 });
 
 interface Props {
@@ -23,6 +39,7 @@ export function NoteEditor({ open, note, onClose, onSave }: Props) {
   const [tags, setTags] = useState("");
   const [showError, setShowError] = useState(false);
   const [discard, setDiscard] = useState(false);
+  const [mode, setMode] = useState<"write" | "preview">("write");
 
   useEffect(() => {
     if (open) {
@@ -30,6 +47,7 @@ export function NoteEditor({ open, note, onClose, onSave }: Props) {
       setBody(note?.body ?? "");
       setTags(note ? formatTags(note.tags) : "");
       setShowError(false);
+      setMode("write");
     }
   }, [open, note]);
 
@@ -37,6 +55,12 @@ export function NoteEditor({ open, note, onClose, onSave }: Props) {
     title !== (note?.title ?? "") || body !== (note?.body ?? "") || tags !== (note ? formatTags(note.tags) : "");
 
   const requestClose = () => (dirty ? setDiscard(true) : onClose());
+
+  const insert = (text: string) => {
+    setBody((b) => (b && !b.endsWith("\n") ? `${b}\n${text}` : `${b}${text}`));
+    setShowError(false);
+  };
+  const stats = noteStats(body);
 
   const save = () => {
     if (!body.trim()) return setShowError(true);
@@ -68,20 +92,53 @@ export function NoteEditor({ open, note, onClose, onSave }: Props) {
                 <TextField.Input variant="secondary" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Untitled note" />
               </TextField>
               <div>
-                <TextArea
-                  variant="secondary"
-                  fullWidth
-                  rows={9}
-                  aria-label="Note text"
-                  placeholder="Write or paste text, links, or secrets"
-                  value={body}
-                  onValueChange={(v) => {
-                    setBody(v);
-                    if (v.trim()) setShowError(false);
-                  }}
-                  aria-invalid={showError ? true : undefined}
-                  xstyle={styles.body}
-                />
+                <div {...stylex.props(styles.bar)}>
+                  <SegmentedControl
+                    aria-label="Editor mode"
+                    value={mode}
+                    onValueChange={(v) => v && setMode(v as "write" | "preview")}
+                    items={[
+                      { value: "write", label: "Write" },
+                      { value: "preview", label: "Preview" },
+                    ]}
+                  />
+                  {mode === "write" ? (
+                    <div {...stylex.props(styles.barTools)}>
+                      <Button size="sm" variant="bordered" icon={<ChecklistIcon />} onClick={() => insert("- [ ] ")}>
+                        Checklist
+                      </Button>
+                      <PasswordGenerator onInsert={insert} />
+                    </div>
+                  ) : null}
+                </div>
+                {mode === "write" ? (
+                  <TextArea
+                    variant="secondary"
+                    fullWidth
+                    rows={9}
+                    aria-label="Note text"
+                    placeholder="Write or paste text, links, or secrets. Markdown works: **bold**, # headings, - [ ] tasks."
+                    value={body}
+                    onValueChange={(v) => {
+                      setBody(v);
+                      if (v.trim()) setShowError(false);
+                    }}
+                    aria-invalid={showError ? true : undefined}
+                    xstyle={styles.body}
+                  />
+                ) : (
+                  <div {...stylex.props(styles.preview)} data-testid="note-preview">
+                    {body.trim() ? (
+                      <MarkdownView source={body} onToggleTask={(line) => setBody((b) => toggleTask(b, line))} />
+                    ) : (
+                      <p {...stylex.props(styles.previewEmpty)}>Nothing to preview yet.</p>
+                    )}
+                  </div>
+                )}
+                <p {...stylex.props(styles.stats)} aria-live="off">
+                  {stats.words} {stats.words === 1 ? "word" : "words"} · {stats.chars} characters
+                  {stats.words > 40 ? ` · ${stats.minutes} min read` : ""}
+                </p>
                 {showError ? (
                   <p role="alert" style={{ margin: "6px 0 0", fontSize: 13, color: "var(--lenso-status-error-text)" }}>
                     Write something before saving.

@@ -112,3 +112,39 @@ export const SparkIcon = (p: P) => (
     <path d="M12 3l1.8 5.2L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800L12 3Z" />
   </Svg>
 );
+
+export const RestoreIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 12a9 9 0 1 0 3-6.7" />
+    <path d="M3 4v5h5" />
+  </Svg>
+);
+
+export const KeyIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="8" cy="15" r="4" />
+    <path d="m11 12 9-9" />
+    <path d="m16 7 3 3" />
+  </Svg>
+);
+
+export const ChecklistIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m4 6 1.5 1.5L8 5" />
+    <path d="m4 13 1.5 1.5L8 12" />
+    <path d="M12 6h8M12 13h8M4 19h4M12 19h8" />
+  </Svg>
+);
+
+export const CommandIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V9Z" />
+  </Svg>
+);
+
+export const ShieldIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3 5 6v6c0 4.500 3 7.500 7 9 4-1.500 7-4.500 7-9V6l-7-3Z" />
+    <path d="m9 12 2 2 4-4" />
+  </Svg>
+);

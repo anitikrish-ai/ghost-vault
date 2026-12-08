@@ -119,14 +119,82 @@ await step("empty note is refused and discard confirmation protects edits", asyn
 });
 
 await step("delete asks for confirmation", async () => {
-  await p.getByRole("article", { name: "Café notes" }).getByRole("button", { name: "Delete note" }).click();
+  await p.getByRole("article", { name: "Café notes" }).getByRole("button", { name: "Move to Trash" }).click();
   await p.getByRole("button", { name: "Cancel" }).click();
   assert((await p.getByRole("article").count()) === 3, "cancel should keep note");
-  await p.getByRole("article", { name: "Café notes" }).getByRole("button", { name: "Delete note" }).click();
-  await p.getByRole("button", { name: "Delete note" }).last().click();
+  await p.getByRole("article", { name: "Café notes" }).getByRole("button", { name: "Move to Trash" }).click();
+  await p.getByRole("button", { name: "Move to Trash" }).last().click();
   await p.waitForTimeout(300);
   assert((await p.getByRole("article").count()) === 2, "delete failed");
   await addNote(p, { title: "Café notes", body: "Order the flat white", tags: "food, money" });
+});
+
+await step("trash: restore, then delete forever", async () => {
+  await addNote(p, { title: "Temp note", body: "throwaway", tags: "" });
+  await p.getByRole("article", { name: "Temp note" }).getByRole("button", { name: "Move to Trash" }).click();
+  await p.getByRole("button", { name: "Move to Trash" }).last().click();
+  await p.waitForTimeout(300);
+  await p.getByRole("radio", { name: /Trash/ }).click();
+  assert((await p.getByRole("article").count()) === 2, "trash should hold the old cafe note and the temp note");
+  await p.getByRole("article", { name: "Temp note" }).getByRole("button", { name: "Restore note" }).click();
+  await p.waitForTimeout(300);
+  assert((await p.getByRole("article").count()) === 1, "restore should remove it from trash");
+  await p.getByRole("button", { name: "Empty Trash" }).click();
+  await p.getByRole("button", { name: "Empty Trash" }).last().click();
+  await p.waitForTimeout(300);
+  assert(await p.getByRole("heading", { name: "Trash is empty" }).isVisible(), "trash should be empty");
+  await p.getByRole("radio", { name: "Notes", exact: true }).click();
+  assert(await p.getByRole("article", { name: "Temp note" }).isVisible(), "restored note should be back");
+  await p.getByRole("article", { name: "Temp note" }).getByRole("button", { name: "Move to Trash" }).click();
+  await p.getByRole("button", { name: "Move to Trash" }).last().click();
+  await p.getByRole("radio", { name: /Trash/ }).click();
+  await p.getByRole("button", { name: "Empty Trash" }).click();
+  await p.getByRole("button", { name: "Empty Trash" }).last().click();
+  await p.getByRole("radio", { name: "Notes", exact: true }).click();
+  assert((await p.getByRole("article").count()) === 3, "notes count should be back to 3");
+});
+
+await step("editor: markdown preview toggles checklist items, word count shows", async () => {
+  await p.getByRole("button", { name: "New note" }).first().click();
+  const dlg = p.getByRole("dialog");
+  await dlg.getByLabel("Note text").fill("# Plan\n- [ ] first\n- [x] second\n[bad](javascript:alert(1))");
+  assert((await dlg.getByText(/\d+ words/).textContent()).includes("words"), "word count missing");
+  await dlg.getByRole("radio", { name: "Preview" }).click();
+  const boxes = dlg.getByTestId("note-preview").getByRole("checkbox");
+  assert((await boxes.count()) === 2, "two task checkboxes expected");
+  assert((await dlg.getByTestId("note-preview").locator("a").count()) === 0, "javascript: link must not render");
+  await boxes.first().check();
+  await dlg.getByRole("radio", { name: "Write" }).click();
+  assert((await dlg.getByLabel("Note text").inputValue()).includes("- [x] first"), "toggle did not update the text");
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  await p.getByRole("button", { name: "Discard changes" }).click();
+  await dlg.waitFor({ state: "hidden" });
+});
+
+await step("editor: password generator inserts a password", async () => {
+  await p.getByRole("button", { name: "New note" }).first().click();
+  const dlg = p.getByRole("dialog");
+  await dlg.getByRole("button", { name: "Password generator" }).click();
+  const pw = (await p.getByTestId("generated-password").textContent()).trim();
+  assert(pw.length === 20, "default password length should be 20, got " + pw.length);
+  await p.getByRole("button", { name: "Insert" }).click();
+  assert((await dlg.getByLabel("Note text").inputValue()).length === 20, "password was not inserted");
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  await p.getByRole("button", { name: "Discard changes" }).click();
+  await dlg.waitFor({ state: "hidden" });
+});
+
+await step("quick actions open with Ctrl+K and run a command", async () => {
+  await p.keyboard.press("Control+k");
+  await p.getByRole("option", { name: /Show Trash/ }).waitFor();
+  await p.getByRole("option", { name: /Show Trash/ }).click();
+  await p.getByRole("heading", { name: "Trash", exact: true }).waitFor();
+  await p.getByRole("radio", { name: "Notes", exact: true }).click();
+});
+
+await step("accent is Apple system blue", async () => {
+  const tint = await p.evaluate(() => getComputedStyle(document.querySelector("[data-lenso-theme]")).getPropertyValue("--lenso-tint").trim());
+  assert(/^(#007aff|#0a84ff|rgb\(0 12[0-9]|rgb\(10 13)/i.test(tint), "tint is not system blue: " + tint);
 });
 
 await step("storage holds only ciphertext (no plaintext notes, passphrase or titles)", async () => {

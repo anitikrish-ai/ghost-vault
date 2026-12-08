@@ -3,7 +3,20 @@ import * as stylex from "@stylexjs/stylex";
 import { tokens } from "@lenso/tokens/tokens.stylex.const";
 import { Alert, SearchField, SegmentedControl } from "@lenso/ui";
 import { Button } from "./ui";
-import { collectTags, filterAndSort, newNoteId, type Note } from "../domain/notes";
+import {
+  activeNotes,
+  collectTags,
+  filterAndSort,
+  moveToTrash,
+  newNoteId,
+  purgeExpired,
+  restoreFromTrash,
+  trashedNotes,
+  type Note,
+} from "../domain/notes";
+import { copySecret, CLIPBOARD_CLEAR_MS } from "../lib/clipboard";
+import { usePrivacyShield } from "../hooks/usePrivacyShield";
+import { CommandPalette, type PaletteAction } from "./CommandPalette";
 import type { VaultSession } from "../hooks/useVaultSession";
 import type { Preferences } from "../storage/preferences";
 import { backupFilename, downloadTextFile } from "../lib/download";
@@ -15,7 +28,9 @@ import { NoteEditor } from "./NoteEditor";
 import { SettingsModal } from "./SettingsModal";
 import { ChangePassphraseDialog } from "./ChangePassphraseDialog";
 import { canUseShortcut } from "../lib/shortcuts";
-import { PlusIcon } from "./icons";
+import { CommandIcon, DownloadIcon, EditIcon, LockIcon, PlusIcon, SettingsIcon, TrashIcon } from "./icons";
+import { GlassButton } from "./ui";
+import { withClass } from "../lib/cx";
 
 const styles = stylex.create({
   wrap: { display: "flex", flexDirection: "column", gap: 20 },
@@ -35,9 +50,7 @@ const styles = stylex.create({
     textAlign: "center",
     gap: 12,
     padding: { default: "56px 24px", "@media (max-width: 640px)": "40px 16px" },
-    borderRadius: 8,
-    backgroundColor: tokens.backgroundGroupedSecondary,
-    boxShadow: tokens.surfaceShadow,
+    borderRadius: 28,
   },
   emptyTitle: { margin: 0, fontSize: 18, fontWeight: 600 },
   emptyText: { margin: 0, maxWidth: 360, fontSize: 14, lineHeight: 1.5, color: tokens.labelSecondary },
@@ -49,11 +62,11 @@ const styles = stylex.create({
     zIndex: 9,
     padding: 12,
     paddingBottom: "calc(12px + env(safe-area-inset-bottom, 0px))",
-    backgroundColor: tokens.backgroundGroupedPrimary,
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: tokens.separator,
+    pointerEvents: "none",
   },
+  mobileBtn: { pointerEvents: "auto" },
+  tabs: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" },
+  trashHint: { margin: 0, fontSize: 13, color: tokens.labelSecondary },
   spacer: { display: { default: "none", "@media (max-width: 640px)": "block" }, height: 72 },
 });
 
@@ -69,7 +82,7 @@ interface Props {
 }
 
 export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOpen, onEraseVault, onEraseAll }: Props) {
-  const { notes, commit } = session;
+  const { notes: allNotes, commit } = session;
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
   const [editing, setEditing] = useState<Note | null>(null);
@@ -80,6 +93,24 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
   const [mdConfirm, setMdConfirm] = useState(false);
   const [passDialog, setPassDialog] = useState(false);
   const [sizeLabel, setSizeLabel] = useState("");
+  const [area, setArea] = useState<"notes" | "trash">("notes");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [foreverNote, setForeverNote] = useState<Note | null>(null);
+  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
+  const shielded = usePrivacyShield(prefs.privacyShield);
+
+  // Notes deleted more than 30 days ago are removed for good once per unlock.
+  const purged = useRef(false);
+  useEffect(() => {
+    if (purged.current) return;
+    purged.current = true;
+    const kept = purgeExpired(allNotes);
+    if (kept !== allNotes) commit(kept);
+  }, [allNotes, commit]);
+
+  const notes = useMemo(() => activeNotes(allNotes), [allNotes]);
+  const trash = useMemo(() => trashedNotes(allNotes), [allNotes]);
+  const pool = area === "trash" ? trash : notes;
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -87,10 +118,15 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
       const kb = new Blob([t]).size / 1024;
       setSizeLabel(`Encrypted size: ${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB.`);
     });
-  }, [settingsOpen, session, notes]);
+  }, [settingsOpen, session, allNotes]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        return;
+      }
       if (!canUseShortcut(e)) return;
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
@@ -108,8 +144,8 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const tags = useMemo(() => collectTags(notes), [notes]);
-  const visible = useMemo(() => filterAndSort(notes, { query, tag, sort: prefs.sort }), [notes, query, tag, prefs.sort]);
+  const tags = useMemo(() => collectTags(pool), [pool]);
+  const visible = useMemo(() => filterAndSort(pool, { query, tag, sort: prefs.sort }), [pool, query, tag, prefs.sort]);
   const filtering = Boolean(query.trim() || tag);
 
   const openNew = () => {
@@ -119,9 +155,9 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
 
   const save = (value: { title: string; body: string; tags: string[] }) => {
     if (editing) {
-      commit(notes.map((n) => (n.id === editing.id ? { ...n, ...value, ts: Date.now() } : n)));
+      commit(allNotes.map((n) => (n.id === editing.id ? { ...n, ...value, ts: Date.now() } : n)));
     } else {
-      commit([...notes, { id: newNoteId(), ...value, ts: Date.now(), pin: false }]);
+      commit([...allNotes, { id: newNoteId(), ...value, ts: Date.now(), pin: false }]);
     }
     setEditorOpen(false);
     notify(editing ? "Note updated" : "Note saved", "success");
@@ -129,8 +165,8 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
 
   const copyText = async (note: Note) => {
     try {
-      await navigator.clipboard.writeText(note.body);
-      notify("Copied to clipboard", "success");
+      await copySecret(note.body, prefs.clearClipboard ? CLIPBOARD_CLEAR_MS : null);
+      notify("Copied to clipboard", "success", prefs.clearClipboard ? "The clipboard clears in 30 seconds." : undefined);
     } catch {
       notify("Copy was blocked by the browser", "danger");
     }
@@ -155,10 +191,29 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
     }
   };
 
+  const paletteActions: PaletteAction[] = [
+    { id: "new", label: "New note", hint: "N", icon: <PlusIcon />, group: "Actions", run: openNew },
+    { id: "settings", label: "Open settings", icon: <SettingsIcon />, group: "Vault", run: () => setSettingsOpen(true) },
+    { id: "export", label: "Export encrypted backup", icon: <DownloadIcon />, group: "Vault", run: () => void exportBackup() },
+    { id: "trash", label: area === "trash" ? "Show notes" : `Show Trash (${trash.length})`, icon: <TrashIcon />, group: "Vault", run: () => setArea(area === "trash" ? "notes" : "trash") },
+    { id: "lock", label: "Lock vault", hint: "L", icon: <LockIcon />, group: "Vault", run: () => session.lock("manual") },
+    ...notes.slice(0, 50).map((n) => ({
+      id: `note-${n.id}`,
+      label: n.title || n.body.slice(0, 48) || "Untitled note",
+      icon: <EditIcon />,
+      group: "Notes" as const,
+      run: () => {
+        setArea("notes");
+        setEditing(n);
+        setEditorOpen(true);
+      },
+    })),
+  ];
+
   const mergedNote = pending ? `${pending.added} new ${pending.added === 1 ? "note" : "notes"} will be added.` : "";
 
   return (
-    <div {...stylex.props(styles.wrap)}>
+    <div {...withClass(stylex.props(styles.wrap), shielded && "gv-shielded")}>
       {session.saveState === "error" ? (
         <Alert status="danger" role="alert">
           <Alert.Indicator />
@@ -186,18 +241,47 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
 
       <div {...stylex.props(styles.head)}>
         <div>
-          <h1 {...stylex.props(styles.h1)}>Notes</h1>
+          <h1 {...stylex.props(styles.h1)}>{area === "trash" ? "Trash" : "Notes"}</h1>
           <p {...stylex.props(styles.count)} aria-live="polite">
-            {notes.length} {notes.length === 1 ? "note" : "notes"}
+            {pool.length} {pool.length === 1 ? "note" : "notes"}
             {filtering ? `, ${visible.length} shown` : ""}
           </p>
         </div>
-        <div {...stylex.props(styles.newDesktop)}>
-          <Button variant="prominent" icon={<PlusIcon />} onClick={openNew}>New note</Button>
+        <div {...stylex.props(styles.tabs)}>
+          <SegmentedControl
+            aria-label="Vault area"
+            value={area}
+            onValueChange={(v) => {
+              if (!v) return;
+              setArea(v as "notes" | "trash");
+              setQuery("");
+              setTag("");
+            }}
+            items={[
+              { value: "notes", label: "Notes" },
+              { value: "trash", label: trash.length ? `Trash (${trash.length})` : "Trash" },
+            ]}
+          />
+          <GlassButton isIconOnly aria-label="Quick actions" onClick={() => setPaletteOpen(true)}>
+            <CommandIcon />
+          </GlassButton>
+          <div {...stylex.props(styles.newDesktop)}>
+            <GlassButton variant="prominent" icon={<PlusIcon />} onClick={openNew}>
+              New note
+            </GlassButton>
+          </div>
         </div>
       </div>
+      {area === "trash" && trash.length > 0 ? (
+        <p {...stylex.props(styles.trashHint)}>
+          Notes in Trash are deleted for good after 30 days.{" "}
+          <Button size="sm" variant="borderless" destructive onClick={() => setEmptyTrashOpen(true)}>
+            Empty Trash
+          </Button>
+        </p>
+      ) : null}
 
-      {notes.length > 0 ? (
+      {pool.length > 0 ? (
         <>
           <div {...stylex.props(styles.tools)}>
             <div {...stylex.props(styles.search)}>
@@ -233,18 +317,22 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
       ) : null}
 
       {visible.length === 0 ? (
-        <div {...stylex.props(styles.empty)}>
-          <h2 {...stylex.props(styles.emptyTitle)}>{notes.length ? "No notes match" : "Your vault is empty"}</h2>
+        <div {...withClass(stylex.props(styles.empty), "gv-glass")}>
+          <h2 {...stylex.props(styles.emptyTitle)}>
+            {pool.length ? "No notes match" : area === "trash" ? "Trash is empty" : "Your vault is empty"}
+          </h2>
           <p {...stylex.props(styles.emptyText)}>
-            {notes.length
+            {pool.length
               ? "Try a different search or clear the tag filter."
-              : "Add your first note. It is encrypted before it is saved on this device."}
+              : area === "trash"
+                ? "Deleted notes wait here for 30 days so you can restore them."
+                : "Add your first note. It is encrypted before it is saved on this device."}
           </p>
-          {notes.length ? (
+          {pool.length ? (
             <Button variant="bordered" onClick={() => { setQuery(""); setTag(""); }}>Clear filters</Button>
-          ) : (
-            <Button variant="prominent" icon={<PlusIcon />} onClick={openNew}>New note</Button>
-          )}
+          ) : area === "notes" ? (
+            <GlassButton variant="prominent" icon={<PlusIcon />} onClick={openNew}>New note</GlassButton>
+          ) : null}
         </div>
       ) : (
         <div {...stylex.props(styles.grid, prefs.view === "list" && styles.list)}>
@@ -252,10 +340,15 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
             <NoteCard
               key={note.id}
               note={note}
+              trashed={area === "trash"}
               onEdit={() => { setEditing(note); setEditorOpen(true); }}
-              onPin={() => commit(notes.map((n) => (n.id === note.id ? { ...n, pin: !n.pin } : n)))}
+              onPin={() => commit(allNotes.map((n) => (n.id === note.id ? { ...n, pin: !n.pin } : n)))}
               onCopy={() => void copyText(note)}
-              onDelete={() => setDeleting(note)}
+              onDelete={() => (area === "trash" ? setForeverNote(note) : setDeleting(note))}
+              onRestore={() => {
+                commit(restoreFromTrash(allNotes, note.id));
+                notify("Note restored", "success");
+              }}
               onTag={setTag}
             />
           ))}
@@ -264,7 +357,9 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
 
       <div {...stylex.props(styles.spacer)} />
       <div {...stylex.props(styles.mobileBar)}>
-        <Button variant="prominent" size="lg" fullWidth icon={<PlusIcon />} onClick={openNew}>New note</Button>
+        <div {...stylex.props(styles.mobileBtn)}>
+          <GlassButton variant="prominent" size="lg" fullWidth icon={<PlusIcon />} onClick={openNew}>New note</GlassButton>
+        </div>
       </div>
 
       <input
@@ -286,15 +381,43 @@ export function VaultView({ session, prefs, onPrefs, settingsOpen, setSettingsOp
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete this note?"
-        description="The note is removed from this vault. This cannot be undone unless you have a backup."
-        confirmLabel="Delete note"
+        title="Move this note to Trash?"
+        description="You can restore it from Trash for 30 days. After that it is deleted for good."
+        confirmLabel="Move to Trash"
         destructive
         onConfirm={() => {
-          if (deleting) commit(notes.filter((n) => n.id !== deleting.id));
+          if (deleting) commit(moveToTrash(allNotes, deleting.id));
+          notify("Moved to Trash");
+        }}
+      />
+
+      <ConfirmDialog
+        open={foreverNote !== null}
+        onOpenChange={(o) => !o && setForeverNote(null)}
+        title="Delete this note forever?"
+        description="This cannot be undone unless you have a backup."
+        confirmLabel="Delete forever"
+        destructive
+        onConfirm={() => {
+          if (foreverNote) commit(allNotes.filter((n) => n.id !== foreverNote.id));
           notify("Note deleted");
         }}
       />
+
+      <ConfirmDialog
+        open={emptyTrashOpen}
+        onOpenChange={setEmptyTrashOpen}
+        title="Empty Trash?"
+        description={`${trash.length} ${trash.length === 1 ? "note" : "notes"} will be deleted for good. This cannot be undone unless you have a backup.`}
+        confirmLabel="Empty Trash"
+        destructive
+        onConfirm={() => {
+          commit(notes);
+          notify("Trash emptied");
+        }}
+      />
+
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} actions={paletteActions} />
 
       <ConfirmDialog
         open={pending !== null}

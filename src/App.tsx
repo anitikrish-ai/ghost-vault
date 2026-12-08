@@ -27,7 +27,7 @@ const styles = stylex.create({
     color: "var(--lenso-label-secondary)",
     marginInlineEnd: 4,
   },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "var(--lenso-status-success-indicator)" },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "var(--lenso-tint)" },
   dotWarn: { backgroundColor: "var(--lenso-status-warning-indicator)" },
   dotErr: { backgroundColor: "var(--lenso-status-error-indicator)" },
   lockLabel: { display: { default: "inline", "@media (max-width: 380px)": "none" } },
@@ -132,7 +132,7 @@ export default function App() {
   );
 
   return (
-    <ThemeScope theme={theme} glassRefraction="off">
+    <ThemeScope theme={theme} glassRefraction="on">
       <Shell actions={actions} onNavigate={go}>
         {route === "security" ? (
           <SecurityPage onBack={() => go("home")} />

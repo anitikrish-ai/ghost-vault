@@ -9,6 +9,10 @@ export interface Preferences {
   theme: ThemeChoice;
   autoLock: AutoLockMs;
   lockOnHide: boolean;
+  /** Overwrite the clipboard 30 seconds after copying a note. */
+  clearClipboard: boolean;
+  /** Blur notes while this window is not focused. */
+  privacyShield: boolean;
   sort: SortMode;
   view: "grid" | "list";
 }
@@ -17,6 +21,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: "system",
   autoLock: 300_000,
   lockOnHide: false,
+  clearClipboard: true,
+  privacyShield: true,
   sort: "new",
   view: "grid",
 };
@@ -34,6 +40,8 @@ export function loadPreferences(): Preferences {
         ? (p.autoLock as AutoLockMs)
         : DEFAULT_PREFERENCES.autoLock,
       lockOnHide: p.lockOnHide === true,
+      clearClipboard: p.clearClipboard !== false,
+      privacyShield: p.privacyShield !== false,
       sort: p.sort === "old" || p.sort === "az" ? p.sort : "new",
       view: p.view === "list" ? "list" : "grid",
     };

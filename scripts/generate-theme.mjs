@@ -9,16 +9,16 @@ const { tintOverrides } = await import(new URL("color-system.js", dist).href);
 const shape = { "shape-content": "0.5rem", "shape-field": "0.5rem" };
 const font = 'system-ui, "Segoe UI", Roboto, sans-serif';
 
-// One restrained accent: deep teal on light, a lighter teal on dark.
-const lightTint = [0.0, 0.44, 0.42];
-const darkTint = [0.22, 0.78, 0.72];
+// Apple system blue: #007AFF on light, #0A84FF on dark (the iOS/macOS accent values).
+const lightTint = [0.0, 0.478, 1.0];
+const darkTint = [0.039, 0.518, 1.0];
 
 const theme = defineTheme({
   name: "ghost",
-  light: { ...tintOverrides(lightTint, "light"), ...shape, "font-body": font },
-  dark: { ...tintOverrides(darkTint, "dark"), ...shape, "font-body": font },
-  lightIncreased: { ...tintOverrides([0.0, 0.32, 0.3], "light", "increased"), ...shape },
-  darkIncreased: { ...tintOverrides([0.45, 0.88, 0.82], "dark", "increased"), ...shape },
+  light: { ...tintOverrides(lightTint, "light"), "label-on-tint": "rgb(255 255 255)", ...shape, "font-body": font },
+  dark: { ...tintOverrides(darkTint, "dark"), "label-on-tint": "rgb(255 255 255)", ...shape, "font-body": font },
+  lightIncreased: { ...tintOverrides([0.0, 0.251, 0.867], "light", "increased"), ...shape },
+  darkIncreased: { ...tintOverrides([0.251, 0.612, 1.0], "dark", "increased"), ...shape },
 });
 
 writeFileSync(

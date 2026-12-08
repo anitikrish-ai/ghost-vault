@@ -8,7 +8,13 @@ export interface Note {
   /** Last modified, epoch milliseconds. */
   ts: number;
   pin: boolean;
+  /** Epoch ms when moved to Trash. Absent means the note is active. */
+  del?: number;
 }
+
+/** Notes stay in Trash this long before they are removed for good. */
+export const TRASH_DAYS = 30;
+const DAY_MS = 86_400_000;
 
 export type SortMode = "new" | "old" | "az";
 
@@ -66,7 +72,7 @@ export function validateNotes(value: unknown): Note[] {
       throw new NoteValidationError(`Note ${index + 1} has bad tags.`);
     }
     const ts = typeof n.ts === "number" && Number.isFinite(n.ts) ? n.ts : Date.now();
-    return {
+    const note: Note = {
       id: n.id,
       title,
       body: n.body,
@@ -74,6 +80,8 @@ export function validateNotes(value: unknown): Note[] {
       ts,
       pin: n.pin === true,
     };
+    if (typeof n.del === "number" && Number.isFinite(n.del)) note.del = n.del;
+    return note;
   });
 }
 
@@ -92,6 +100,52 @@ export function mergeNotes(existing: readonly Note[], incoming: readonly Note[])
     added: fresh.length,
     skipped: incoming.length - fresh.length,
   };
+}
+
+export const isTrashed = (n: Note): boolean => typeof n.del === "number";
+
+export function activeNotes(notes: readonly Note[]): Note[] {
+  return notes.filter((n) => !isTrashed(n));
+}
+
+export function trashedNotes(notes: readonly Note[]): Note[] {
+  return notes.filter(isTrashed).sort((a, b) => (b.del ?? 0) - (a.del ?? 0));
+}
+
+/** Removes notes that have been in Trash longer than TRASH_DAYS. Returns the same array when nothing expired. */
+export function purgeExpired(notes: readonly Note[], now = Date.now()): Note[] {
+  const keep = notes.filter((n) => !isTrashed(n) || now - (n.del as number) < TRASH_DAYS * DAY_MS);
+  return keep.length === notes.length ? (notes as Note[]) : keep;
+}
+
+export function daysLeftInTrash(note: Note, now = Date.now()): number {
+  if (!isTrashed(note)) return TRASH_DAYS;
+  return Math.max(0, Math.ceil(TRASH_DAYS - (now - (note.del as number)) / DAY_MS));
+}
+
+export function moveToTrash(notes: readonly Note[], id: string, now = Date.now()): Note[] {
+  return notes.map((n) => (n.id === id ? { ...n, del: now, pin: false } : n));
+}
+
+export function restoreFromTrash(notes: readonly Note[], id: string): Note[] {
+  return notes.map((n) => {
+    if (n.id !== id) return n;
+    const { del: _del, ...rest } = n;
+    return rest;
+  });
+}
+
+export interface NoteStats {
+  words: number;
+  chars: number;
+  /** Whole minutes at 220 wpm, never below 1 for non-empty text. */
+  minutes: number;
+}
+
+export function noteStats(text: string): NoteStats {
+  const trimmed = text.trim();
+  const words = trimmed ? trimmed.split(/\s+/).length : 0;
+  return { words, chars: text.length, minutes: words === 0 ? 0 : Math.max(1, Math.round(words / 220)) };
 }
 
 export function collectTags(notes: readonly Note[]): string[] {
@@ -124,7 +178,8 @@ export function filterAndSort(
 }
 
 /** Readable, UNENCRYPTED Markdown export. Callers must warn the person first. */
-export function notesToMarkdown(notes: readonly Note[]): string {
+export function notesToMarkdown(all: readonly Note[]): string {
+  const notes = activeNotes(all);
   const sorted = [...notes].sort((a, b) => Number(b.pin) - Number(a.pin) || b.ts - a.ts);
   const body = sorted
     .map((n) => {
